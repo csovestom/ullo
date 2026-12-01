@@ -4339,7 +4339,11 @@ function drawPult(c, cm) {
   const he = $('#pultHint'); if (he.textContent !== hint) he.textContent = hint;
 }
 function pultClick(el, at) {
-  if (!el) { closeAkfMenu(); return; }
+  if (!el) {
+    const hadMenu = !!akf.menu; closeAkfMenu();
+    if (!hadMenu && at) { if (!pultGlideFrom || performance.now() - pultGlideFrom.t > 800) pultGlideFrom = { x: cam.x, y: cam.y, z: cam.z, t: performance.now() }; glideMapTo(...pultToWorld(at[0], at[1])); }
+    return;
+  }
   if (el.type === 'pFN') return akfShowLog('FN');
   if (el.type === 'pEN') return akfShowLog('EN');
   if (el.type === 'pAck') { akf.unack.clear(); akfLog('Üllő', 'Zavar nyugtázva', 'op', akfOp()); return; }
@@ -4356,7 +4360,12 @@ function akfShowLog(kind) {
     buttons: [['Bezár', () => {}]],
   });
 }
-function pultToWorld(px, py) { return [X(px), RY(py)]; }
+function pultToWorld(ax, ay) {
+  const sx = ax - pcam.x + pcam.w / 2, sy = ay - pcam.y + pcam.h / 2;
+  const lx = (sx - AKV.ox) / AKV.s, py = 180 + (sy - AKV.oy) / AKV.sy;
+  const px = lx <= 300 ? lx / 0.3 : lx <= 2000 ? 1000 + (lx - 300) : 2700 + (lx - 2000) / 0.3;
+  return [X(clamp(px, 0, 3700)), RY(clamp(py, 195, 435))];
+}
 let camGlide = null;
 function glideMapTo(wx, wy) {
   if (isPaged() && page !== 'map') setPage('map');
