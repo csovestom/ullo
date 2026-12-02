@@ -2934,28 +2934,34 @@ function drawSignalFigure(c, cm, id, type, fx, fy, kind, aspect, sc, labelScale,
   c.restore();
   return { x, y, rx, ry };
 }
+const signalAt = i => PRE[i] ? (PRE[i].e != null ? pointAt(EDGE[PRE[i].e], PRE[i].m) : [PRE[i].x, ym(PRE[i].x)]) : NODES[SIGS[i].node];
 function signalSide(id) {
-  const at = i => PRE[i] ? pointAt(EDGE[PRE[i].e], PRE[i].m) : NODES[SIGS[i].node];
-  const dir = (PRE[id] || SIGS[id]).dir, [x, y] = at(id);
-  const beside = Object.keys(PRE).concat(Object.keys(SIGS)).some(o => o !== id && (PRE[o] || SIGS[o]).dir === dir && Math.abs(at(o)[0] - x) < 1 && Math.abs(at(o)[1] - y - dir * TS) < 1);
+  const dir = (PRE[id] || SIGS[id]).dir, [x, y] = signalAt(id);
+  const beside = Object.keys(PRE).concat(Object.keys(SIGS)).some(o => o !== id && (PRE[o] || SIGS[o]).dir === dir && Math.abs(signalAt(o)[0] - x) < 1 && Math.abs(signalAt(o)[1] - y - dir * TS) < 1);
   return beside ? -dir : dir;
+}
+function signalCrowded(id, side) {
+  const [x, y] = signalAt(id);
+  return Object.keys(PRE).concat(Object.keys(SIGS)).some(o => { if (o === id) return false; const [ox, oy] = signalAt(o), d = (oy - y) * side; return Math.abs(ox - x) < 40 && d > 0 && d <= 3 * TS; });
 }
 function drawSignal(c, cm, id, k) {
   const pre = PRE[id], s = pre || SIGS[id];
-  const [nx, ny] = W2S(cm, ...(pre ? pointAt(EDGE[pre.e], pre.m) : NODES[s.node]));
+  const [nx, ny] = W2S(cm, ...signalAt(id));
   const { kind, aspect } = signalDisplay(id);
   const scale = Math.max(0.62, k);
-  if (!pre && s.kind === 'exit') return drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale);
-  const side = signalSide(id), h = signalStandHeight(kind) * scale;
+  if (!pre && s.kind === 'exit') return drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, s.dir, id);
+  const side = signalSide(id);
+  if (signalCrowded(id, side)) return drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, side, pre ? id + ' ej.' : id, pre ? 'pre' : 'signal');
+  const h = signalStandHeight(kind) * scale;
   const fx = nx - s.dir * 6 * scale, fy = side < 0 ? ny - 9 * scale : ny + 9 * scale + h;
   return drawSignalFigure(c, cm, id, pre ? 'pre' : 'signal', fx, fy, kind, aspect, scale, scale, pre ? id + ' ej.' : id);
 }
-function drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale) {
-  const side = SIGS[id].dir, sp = TS * cm.z, g = clamp(sp * 0.14, 3, 12);
+function drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, side, text, type = 'signal') {
+  const sp = TS * cm.z, g = clamp(sp * 0.14, 3, 12);
   const sc = clamp((sp - g - 3) / signalStandHeight(kind), 0.3, scale);
   const h = signalStandHeight(kind) * sc;
-  const fx = nx - side * 3, fy = side < 0 ? ny - g : ny + g + h;
-  return drawSignalFigure(c, cm, id, 'signal', fx, fy, kind, aspect, sc, scale, id);
+  const fx = nx - (PRE[id] || SIGS[id]).dir * 3, fy = side < 0 ? ny - g : ny + g + h;
+  return drawSignalFigure(c, cm, id, type, fx, fy, kind, aspect, sc, scale, text);
 }
 const hitCache = new Map();
 const modelTop = -420, modelBottom = 560;
