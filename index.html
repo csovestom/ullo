@@ -194,6 +194,14 @@ body.chrome-off:not(.paged) #mapClock{display:flex}
 .akf-menu button:hover,.akf-menu button:focus-visible{background:#0a246a;color:#fff}
 .akf-menu button.hl{outline:2px dashed #e0a000;outline-offset:-2px}
 .akf-dlg{position:absolute;z-index:6;left:50%;top:44%;transform:translate(-50%,-50%);width:min(420px,94%);background:#d4d0c8;color:#101010;border:2px solid;border-color:#fff #404040 #404040 #fff;box-shadow:4px 5px 0 #000a}
+#akfMouse{position:absolute;left:0;top:0;z-index:9;width:20px;height:28px;pointer-events:none;opacity:0;transition:opacity .4s;will-change:transform}
+#akfMouse.on{opacity:1}
+#akfMouse svg{display:block;width:100%;height:100%;filter:drop-shadow(1px 2px 0 #0009);transform-origin:2px 2px;transition:transform .08s}
+#akfMouse.down svg{transform:scale(.86)}
+.akf-click{position:absolute;z-index:8;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #ffe23a;border-radius:50%;pointer-events:none;animation:akfClick .45s ease-out forwards}
+.akf-click.right{border-color:#7fc8ff}
+@keyframes akfClick{from{transform:scale(.25);opacity:1}to{transform:scale(1.25);opacity:0}}
+.akf-menu button.op-hover,.kkn-cols li.op-hover,.akf-dlg-foot button.op-hover{background:#0a246a;color:#fff}
 .akf-dlg.wide{width:min(640px,96%)}
 .akf-dlg-head{display:flex;justify-content:space-between;background:linear-gradient(90deg,#0a246a,#3a6ea5);color:#fff;font:800 12px "Segoe UI",Arial,sans-serif;padding:4px 8px}
 .akf-cd{font-style:normal;font-family:ui-monospace,monospace;color:#ffe23a}
@@ -998,6 +1006,7 @@ html:not(.fekvo) body:not(.paged) #phonePanel{max-height:none;overflow:visible;t
     <div id="akf">
       <div id="akfBar"><b>ÜLLŐ · AKF „A” munkahely</b><span id="akfUser"></span><span class="akf-sp"></span><button type="button" id="akfAlarm">Alarm</button><button type="button" id="akfQuiet">Hangnyugta</button><span id="akfTime"></span></div>
       <div id="akfLupe"><canvas id="pultCanvas" aria-label="ELEKTRA 1 AKF Lupe kép"></canvas></div>
+      <div id="akfMouse" aria-hidden="true"><svg viewBox="0 0 20 28"><path d="M2 2v21l5-5 4 8.5 3.4-1.6-4-8.3H17z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
       <div id="akfEvHead"><span>Idő</span><span>Állomás</span><span>Objektum</span><span>Üzenet</span><span>Kezelő</span></div>
       <div id="akfEvents" aria-live="polite"></div>
     </div>
@@ -6476,6 +6485,7 @@ function tutorNext() {
 }
 function stopTutor() {
   if (!tutor.on) return;
+  if (opm.busy) { opAbort(); closeAkfMenu(); closeAkfDialog(); }
   tutor.on = false; tutor.finished = false; tutor.train = null; tutor.phone = false;
   document.body.classList.remove('tutoring');
   restore(tutor.save); tutor.save = null;
@@ -6523,7 +6533,8 @@ function tutorDemo() {
   const st = tStep(); if (!st.keys || tutor.okAt) return;
   closeAkfMenu(); closeAkfDialog();
   const rest = st.keys.slice(tutor.ki);
-  rest.forEach((k, i) => setTimeout(() => { if (tutor.on && tStep() === st) akfPress(k); }, i * 900));
+  if (!opVisible()) { rest.forEach((k, i) => setTimeout(() => { if (tutor.on && tStep() === st) akfPress(k); }, i * 900)); return; }
+  opSequence(rest, () => tutor.on && tStep() === st && !tutor.okAt);
 }
 function renderTutor(force) {
   const body = $('#tutorBody');
@@ -6671,7 +6682,8 @@ function setAuto(on) {
   for (const b of [$('#btnAuto'), $('#btnAuto2')]) { b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }
   $('#btnAuto2').textContent = on ? 'Kikapcsolás' : 'Bekapcsolás';
   if (on && !speed) setSpeed(1);
-  if (!on) autoWindowsOff();
+  if (!on) { autoWindowsOff(); opAbort(); closeAkfMenu(); }
+  else if (opVisible()) { const r = $('#akfLupe').getBoundingClientRect(), a = $('#akf').getBoundingClientRect(); opm.x = r.left - a.left + r.width / 2; opm.y = r.top - a.top + r.height / 2; opShow(true); }
   msg(on ? 'Automata mód bekapcsolva – a forgalmat a játék irányítja.' : 'Automata mód kikapcsolva – újra te irányítasz.', 'info');
 }
 $('#btnAuto').onclick = () => setAuto(!autoMode);
@@ -6679,7 +6691,12 @@ $('#btnAuto2').onclick = () => setAuto(!autoMode);
 function autoTick() {
   for (const r of active.filter(x => x.def.shunt && !x.train)) cancelRoute(r, true);
   for (const line of Object.keys(LINES)) authorizeReception(nextReception(line));
-  for (const it of guideItems()) if (it.act && it.plan && it.plan.kind !== 'phone' && !(it.plan.kind === 'route' && routeProblem(it.plan.def))) it.act.run();
+  if (opm.busy) return;
+  const shown = opVisible() && speed <= 10;
+  for (const it of guideItems()) if (it.act && it.plan && it.plan.kind !== 'phone' && !(it.plan.kind === 'route' && routeProblem(it.plan.def))) {
+    if (shown) { opItem(it); return; }
+    it.act.run();
+  }
 }
 function autoPhone() {
   for (const line of PHONE_KEYS) {
@@ -6695,6 +6712,110 @@ function autoPhone() {
     }
   }
   renderPhone();
+}
+const opm = { x: 40, y: 60, run: 0, busy: false };
+const opPause = ms => new Promise(r => setTimeout(r, ms / (speed >= 5 ? 1.6 : 1)));
+function opVisible() {
+  return !$('#pultWrap').classList.contains('closed') && !(isPaged() && page !== 'pult') && $('#akfLupe').clientWidth > 80;
+}
+function opCheck(run) { if (run !== opm.run) throw 'op-abort'; }
+function opPlace() { $('#akfMouse').style.transform = `translate(${opm.x - 2}px,${opm.y - 2}px)`; }
+function opShow(on) { $('#akfMouse').classList.toggle('on', on); if (on) opPlace(); }
+function opAbort() {
+  opm.run++; opm.busy = false; opShow(false);
+  if (hover && hover.op) hover = null;
+  for (const e of document.querySelectorAll('#akf .op-hover')) e.classList.remove('op-hover');
+}
+function opHitPoint(type, id) {
+  const hits = hitCache.get(pc) || [], h = hits.find(q => q.type === type && q.id === id);
+  if (!h) return null;
+  const W = pc.clientWidth;
+  if (h.x < 24 || h.x > W - 24) { pcam.x += h.x - W / 2; return null; }
+  const a = $('#akf').getBoundingClientRect(), r = pc.getBoundingClientRect();
+  return { x: r.left - a.left + h.x, y: r.top - a.top + h.y, hit: h };
+}
+function opElPoint(el) {
+  if (!el || !el.isConnected) return null;
+  const a = $('#akf').getBoundingClientRect(), r = el.getBoundingClientRect();
+  return { x: r.left - a.left + Math.min(r.width / 2, 34), y: r.top - a.top + r.height / 2, el };
+}
+async function opMove(run, find) {
+  let p = null;
+  for (let i = 0; i < 20 && !(p = find()); i++) { await opPause(50); opCheck(run); }
+  if (!p) throw 'op-lost';
+  const x0 = opm.x, y0 = opm.y, d = Math.hypot(p.x - x0, p.y - y0);
+  const dur = clamp(220 + d * 1.1, 260, 950) / (speed >= 5 ? 1.6 : 1), t0 = performance.now();
+  const bend = (Math.random() - .5) * Math.min(60, d * .25);
+  for (;;) {
+    await new Promise(r => requestAnimationFrame(r)); opCheck(run);
+    const q = find() || p; p = q;
+    const u = Math.min(1, (performance.now() - t0) / dur), e = u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const nx = -(p.y - y0) / (d || 1), ny = (p.x - x0) / (d || 1), b = Math.sin(Math.PI * e) * bend;
+    opm.x = x0 + (p.x - x0) * e + nx * b; opm.y = y0 + (p.y - y0) * e + ny * b; opPlace();
+    if (u >= 1) break;
+  }
+  for (const e of document.querySelectorAll('#akf .op-hover')) e.classList.remove('op-hover');
+  if (p.hit) hover = { ...p.hit, cv: pc, op: true }; else if (hover && hover.op) hover = null;
+  if (p.el) p.el.classList.add('op-hover');
+  return p;
+}
+async function opClick(run, find, act, right) {
+  const p = await opMove(run, find);
+  await opPause(160 + Math.random() * 140); opCheck(run);
+  const m = $('#akfMouse'); m.classList.add('down');
+  const ring = document.createElement('i'); ring.className = 'akf-click' + (right ? ' right' : '');
+  ring.style.left = opm.x + 'px'; ring.style.top = opm.y + 'px';
+  $('#akf').append(ring); ring.addEventListener('animationend', () => ring.remove(), { once: true });
+  await opPause(90); m.classList.remove('down');
+  if (p.el) p.el.classList.remove('op-hover');
+  act(p);
+  await opPause(260); opCheck(run);
+}
+const opMenuItem = label => () => akf.menu && opElPoint([...akf.menu.querySelectorAll('button')].find(b => b.dataset.item === label));
+const opDlgBtn = label => () => akf.dlg && opElPoint([...akf.dlg.el.querySelectorAll('.akf-dlg-foot button')].find(b => b.textContent === label));
+const opKknLi = (col, text) => () => akf.dlg && opElPoint([...akf.dlg.el.querySelectorAll(`[data-col="${col}"] li`)].find(li => li.textContent === text));
+async function opKey(run, key) {
+  const [obj, item] = key.split('|'), [type, id] = obj.split(':');
+  if (!item) return opClick(run, () => opHitPoint(type, id), () => akfQuick({ type, id }), true);
+  await opClick(run, () => opHitPoint(type, id), p => { if (!(akf.menu && akf.sel && akf.sel.type === type && akf.sel.id === id)) pultClick(p.hit); });
+  await opPause(220 + Math.random() * 200); opCheck(run);
+  const cls = (akfMenuItems(type, id).find(x => x[0] === item) || [])[1];
+  await opClick(run, opMenuItem(item), p => p.el.click());
+  if (!cls) return;
+  await opPause(450); opCheck(run);
+  await opClick(run, opDlgBtn('Igen'), p => p.el.click());
+  if (cls !== 'KKN') return;
+  await opPause(500); opCheck(run);
+  await opClick(run, opKknLi('type', AKF_TYPE_NAME[type]), p => p.el.click());
+  await opClick(run, opKknLi('func', item), p => p.el.click());
+  await opClick(run, opKknLi('obj', akfObjName(type, id)), p => p.el.click());
+  await opPause(250); opCheck(run);
+  await opClick(run, opDlgBtn('OK'), p => p.el.click());
+}
+async function opSequence(keys, still, after) {
+  const run = ++opm.run;
+  opm.busy = true; opShow(true);
+  try {
+    for (const k of keys) { if (still && !still()) break; await opKey(run, k); await opPause(350); opCheck(run); }
+    if (run === opm.run && after) after();
+  } catch (err) {
+    if (run === opm.run) { closeAkfMenu(); if (after) after(); }
+    if (err !== 'op-abort' && err !== 'op-lost') throw err;
+  } finally {
+    if (run === opm.run) { opm.busy = false; if (hover && hover.op) hover = null; if (!autoMode) setTimeout(() => { if (!opm.busy && !autoMode) opShow(false); }, 1200); }
+  }
+}
+function opRouteKeys(def) {
+  const start = (def.shunt ? 'pShunt:' : 'pSig:') + def.start;
+  return [start + '|Start', (def.line ? 'pTarget:c' + def.line : hitKey(def.end)) + '|Cél'];
+}
+function opItem(it) {
+  if (it.plan.kind === 'route') {
+    const def = it.plan.def;
+    return opSequence(opRouteKeys(def), () => !activeFrom[def.start] && !routeProblem(def), () => { if (!activeFrom[def.start] && !STORED.some(q => q.def === def) && !routeProblem(def)) setRoute(def, true); });
+  }
+  if (it.plan.kind === 'signal') return opSequence([hitKey(it.plan.target) + '|Kényszeroldás'], null, null);
+  it.act.run();
 }
 const LAYOUT = (() => { try { return JSON.parse(localStorage.getItem('ullo-layout')) || {}; } catch (err) { return {}; } })();
 const DEFAULT_DESK_SHARE = 0.535, DEFAULT_PULT_SHARE = 0.58;
