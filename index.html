@@ -3621,22 +3621,9 @@ function modelLevelCrossing(c, { a, b, w }) {
     modelPoly(c, quad(t - 6 / len, t + 6 / len, w / 2), '#a7a394');
     for (let k = -2; k <= 2; k++) modelPoly(c, quad(t + k * 2.4 / len - .2 / len, t + k * 2.4 / len + .2 / len, w / 2), '#6f6c62');
   }
-  for (const [t, s] of [[0, 1], [1, -1]]) {
+  for (const t of [0, 1]) {
     const px = a[0] + dx * t, py = a[1] + dy * t;
     strokePoly(c, [[px + nx * w / 2, py + ny * w / 2], [px - nx * w / 2, py - ny * w / 2]], '#eeeadb', 1.4);
-    for (const side of [-1, 1]) {
-      const bx = px + nx * side * (w / 2 + 3.5) - ux * s * 2, by = py + ny * side * (w / 2 + 3.5) - uy * s * 2;
-      modelOval(c, bx + 2.2, by + .9, 3.4, 1.3, '#1d282355');
-      strokePoly(c, [[bx, by], [bx + 5, by + 1.8]], '#1d282338', 1.6);
-      modelRect(c, bx - 1.7, by - .6, 3.4, 1.2, '#4a4f52');
-      modelRect(c, bx - .55, by - 7.2, 1.1, 7, '#2e3236');
-      modelRect(c, bx - .55, by - 7.2, .4, 7, '#8d9599');
-      modelRect(c, bx - 2, by - 9.2, 4, 2.4, '#1b1e21');
-      modelOval(c, bx - .95, by - 8, .75, .75, '#e0372d'); modelOval(c, bx + .95, by - 8, .75, .75, '#e0372d');
-      strokePoly(c, [[bx + 1.6, by - 1.2], [bx + 1.6, by - 16]], '#f2f0ea', 1.2);
-      strokePoly(c, [[bx + 1.6, by - 1.2], [bx + 1.6, by - 16]], '#c8372d', 1.2, [1.4, 1.4]);
-      modelOval(c, bx + 1.6, by - 1.6, .9, .9, '#30343a');
-    }
   }
 }
 function modelStationGrounds(c) {
@@ -3734,6 +3721,198 @@ function drawModelCars() { return []; }
 function inWorld(c, cm, fn) {
   const [ox, oy] = W2S(cm, 0, 0);
   c.save(); c.translate(ox, oy); c.scale(cm.z, cm.z); fn(c); c.restore();
+}
+const XING_BOOMS = new Set(['Széchenyi utca', 'Ecseri út', 'Gyömrői út']);
+function crossingBoomTravel(state, elapsed, from) {
+  if (state === 'open' || state === 'closed') return Number(state === 'closed');
+  const closing = state === 'closing';
+  const p = clamp((elapsed - (closing ? 4 : 0)) / 6, 0, 1);
+  const eased = p * p * (3 - 2 * p);
+  return from + (Number(closing) - from) * eased;
+}
+function drawCrossingCabinet(c, x, y, scale) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  roundRect(c, -5.8, -0.2, 13.5, 5.8, 2);
+  c.fillStyle = '#1a282665';
+  c.fill();
+  roundRect(c, -5.5, -6.1, 11, 10, 1.4);
+  c.fillStyle = '#687775';
+  c.fill();
+  c.strokeStyle = '#283434';
+  c.lineWidth = 0.7;
+  c.stroke();
+  c.fillStyle = '#b2bcb5';
+  c.fillRect(-4.5, -5.1, 9, 2);
+  c.fillStyle = '#a2a9a1';
+  c.fillRect(-3.6, -2.2, 6.8, 4.8);
+  c.fillStyle = '#5c6664';
+  c.fillRect(1.2, -0.5, 1.1, 1.8);
+  c.restore();
+}
+function drawCrossingBoom(c, x, y, angle, length, scale, lit) {
+  const half = 1.7 * scale, stripes = 8;
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  roundRect(c, -1, -half - 0.65, length + 2, 2 * half + 1.3, 1.1);
+  c.fillStyle = '#252f30';
+  c.fill();
+  roundRect(c, 0, -half, length, 2 * half, 0.8);
+  c.clip();
+  for (let n = 0; n < stripes; n++) {
+    c.fillStyle = n % 2 ? '#e24a4c' : '#f3efe4';
+    c.fillRect(length * n / stripes, -half, length / stripes + 0.25, half * 2);
+  }
+  c.fillStyle = '#fff8e748';
+  c.fillRect(0, -half, length, Math.max(0.5, half * 0.45));
+  c.beginPath();
+  c.arc(length - 2.6 * scale, 0.12 * scale, 0.95 * scale, 0, Math.PI * 2);
+  c.fillStyle = lit ? '#ffd8be' : '#801f28';
+  c.fill();
+  c.restore();
+}
+function drawCrossingLens(c, x, y, color, radius) {
+  c.beginPath();
+  c.arc(x, y, radius + 0.55, 0, Math.PI * 2);
+  c.fillStyle = '#0a1113';
+  c.fill();
+  c.beginPath();
+  c.arc(x, y, radius, 0, Math.PI * 2);
+  c.fillStyle = color || '#424b4c';
+  if (color) {
+    c.shadowColor = color;
+    c.shadowBlur = 1;
+  }
+  c.fill();
+  c.shadowBlur = 0;
+  c.beginPath();
+  c.arc(x - 0.55, y - 0.62, radius * 0.42, 0, Math.PI * 2);
+  c.fillStyle = color ? '#fff5e3c4' : '#d3ded033';
+  c.fill();
+}
+function drawCrossingSignal(c, x, y, scale, closed, redLeft, whiteLit) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  c.beginPath();
+  c.ellipse(1.7, 1.3, 4.8, 2.7, 0, 0, 2 * Math.PI);
+  c.fillStyle = '#15221f7d';
+  c.fill();
+  c.fillStyle = '#798986';
+  c.fillRect(-1.8, -25.3, 3.6, 26);
+  c.fillStyle = '#dfebe2';
+  c.fillRect(-1.8, -25.3, 2.3, 26);
+  c.fillStyle = '#a4b0ac';
+  c.fillRect(-2.45, -2.2, 4.9, 3.6);
+  c.beginPath();
+  c.moveTo(-6.3, -31);
+  c.lineTo(6.3, -18.8);
+  c.moveTo(6.3, -31);
+  c.lineTo(-6.3, -18.8);
+  c.lineCap = 'round';
+  c.strokeStyle = '#273334';
+  c.lineWidth = 5.4;
+  c.stroke();
+  c.strokeStyle = '#f0ebdf';
+  c.lineWidth = 4.25;
+  c.stroke();
+  c.strokeStyle = '#d33c42';
+  c.lineWidth = 2.65;
+  c.stroke();
+  c.strokeStyle = '#fae4d5';
+  c.lineWidth = 0.65;
+  c.stroke();
+  c.beginPath();
+  c.moveTo(-7.3, -18.9);
+  c.lineTo(7.3, -18.9);
+  c.quadraticCurveTo(9.9, -18.9, 9, -16.5);
+  c.lineTo(3.2, -7.7);
+  c.quadraticCurveTo(0, -4.5, -3.2, -7.7);
+  c.lineTo(-9, -16.5);
+  c.quadraticCurveTo(-9.9, -18.9, -7.3, -18.9);
+  c.closePath();
+  c.fillStyle = '#141b1e';
+  c.fill();
+  c.strokeStyle = '#f2eee3';
+  c.lineWidth = 1.2;
+  c.stroke();
+  drawCrossingLens(c, -3.9, -15.5, closed && redLeft ? '#ff4d53' : null, 2.3);
+  drawCrossingLens(c, 3.9, -15.5, closed && !redLeft ? '#ff4d53' : null, 2.3);
+  drawCrossingLens(c, 0, -10.5, !closed && whiteLit ? '#f7fbff' : null, 2.25);
+  c.restore();
+}
+const xingBoom = new Map();
+let xingKey = '', xingCache = new Map();
+function xingTrainRange(t) {
+  let lo = Infinity, hi = -Infinity;
+  for (const c of t.cover) { const E = EDGE[c.e]; for (const m of [c.lo, c.hi]) { const x = pointAt(E, m)[0]; lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+  return [lo, hi];
+}
+function xingActive(x) {
+  const key = now + '|' + trains.length;
+  if (xingKey !== key) { xingKey = key; xingCache = new Map(); }
+  if (xingCache.has(x)) return xingCache.get(x);
+  const cx = (x.a[0] + x.b[0]) / 2;
+  let on = false;
+  for (const t of trains) {
+    if (t.state !== 'run' || !t.cover || !t.cover.length) continue;
+    const [lo, hi] = xingTrainRange(t);
+    if (lo <= cx + 12 && hi >= cx - 12) { on = true; break; }
+    const head = t.dir > 0 ? hi : lo, ahead = (cx - head) * t.dir / 2;
+    const reach = t.v > 0.5 ? Math.min(1300, Math.max(600, t.v * 38)) : 150;
+    if (ahead > 0 && ahead < reach) { on = true; break; }
+  }
+  xingCache.set(x, on);
+  return on;
+}
+function xingBoomPosition(x, closed) {
+  let b = xingBoom.get(x);
+  if (!b || now < b.since) { b = { state: closed ? 'closed' : 'open', since: now, from: Number(closed) }; xingBoom.set(x, b); }
+  if (closed ? b.state === 'open' || b.state === 'opening' : b.state === 'closed' || b.state === 'closing') {
+    b.from = crossingBoomTravel(b.state, now - b.since, b.from);
+    b.state = closed ? 'closing' : 'opening';
+    b.since = now;
+  }
+  const p = crossingBoomTravel(b.state, now - b.since, b.from);
+  if (b.state === 'closing' && now - b.since >= 10) Object.assign(b, { state: 'closed', from: 1 });
+  if (b.state === 'opening' && now - b.since >= 6) Object.assign(b, { state: 'open', from: 0 });
+  return p;
+}
+function drawXing(c, cm, x, k) {
+  const { a, b, w } = x, tys = x.ty || [0, 16];
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+  const [mx, my] = W2S(cm, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+  if (mx < -150 || mx > cm.w + 150 || my < -130 || my > cm.h + 130) return;
+  const closed = xingActive(x), boom = XING_BOOMS.has(x.name);
+  const progress = boom ? xingBoomPosition(x, closed) : 0;
+  const scale = clamp(k * 1.12, 0.59, 1.39);
+  const redLeft = blink % 0.8 < 0.4, whiteLit = blink % 1.2 < 0.6;
+  const along = tys.map(ty => (ty - a[1]) / dy * len);
+  const gap = Math.max(11, 20 / cm.z);
+  const items = [-1, 1].map(side => {
+    const s = side < 0 ? Math.min(...along) - gap : Math.max(...along) + gap;
+    const [px, py] = W2S(cm, a[0] + ux * s, a[1] + uy * s);
+    const rx = side * uy, ry = -side * ux;
+    return { px, py, rx, ry };
+  }).sort((p, q) => p.py - q.py);
+  for (const { px, py, rx, ry } of items) {
+    const shoulder = Math.max((w / 2 + 6.5) * cm.z, scale * 8 + (w / 2 + 2.5) * cm.z);
+    if (boom) {
+      const off = shoulder + 5 * scale, cx = px + rx * off, cy = py + ry * off;
+      drawCrossingCabinet(c, cx, cy, scale);
+      const closedLength = off + 1.5 * scale, openLength = Math.max(closedLength, 35 * scale);
+      const closedAngle = Math.atan2(-ry, -rx), openAngle = -Math.PI / 2;
+      const delta = Math.atan2(Math.sin(closedAngle - openAngle), Math.cos(closedAngle - openAngle));
+      drawCrossingBoom(c, cx, cy - 2.3 * scale, openAngle + delta * progress,
+        openLength + (closedLength - openLength) * progress, scale, closed && redLeft);
+    }
+    drawCrossingSignal(c, px + rx * shoulder, py + ry * shoulder, scale, closed, redLeft, whiteLit);
+  }
+}
+function drawXings(c, cm, k) {
+  for (const x of CROSSINGS) drawXing(c, cm, x, k);
 }
 function drawModelCrossings(c, cm) {
   inWorld(c, cm, c => { for (const x of CROSSINGS) modelLevelCrossing(c, x); });
@@ -3843,6 +4022,7 @@ function drawScene(c, cm) {
       c.fillStyle = late ? '#ffb347' : '#c9bd9a'; c.fillText(s, x, ry);
     });
   }
+  drawXings(c, cm, k);
   for (const id in SIGS) hits.unshift({ type: 'signal', id, ...drawSignal(c, cm, id, k) });
   const running = trains.filter(tr => tr.state === 'run' || tr.parked);
   for (const tr of running) drawTrain(c, cm, tr, k);
