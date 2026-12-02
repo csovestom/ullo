@@ -1388,11 +1388,6 @@ const ROUTES = buildRoutes();
 const ROUTE = {};
 for (const route of ROUTES) ROUTE[route.id] = route;
 const LINE_SECS = new Set(Object.values(LINES).flatMap(L => L.secs));
-function edgeRouteLocked(edge) {
-  if (LINE_SECS.has(edge.sec)) return false;
-  const routeId = SEC[edge.sec].lock;
-  return !!routeId && ROUTE[routeId] && ROUTE[routeId].edges.has(edge.id);
-}
 const START_SIGS = new Set(ROUTES.map(r => r.start));
 function nextEdge(E, dir) {
   const node = dir > 0 ? E.b : E.a;
@@ -1838,22 +1833,6 @@ function visszavonas(t) {
   }
   computeAspects();
 }
-function kenyszerOldas(t) {
-  const r = routeToTarget(t);
-  if (!r) { msg(`Kényszeroldás: a(z) ${t} célponthoz nincs beállított vágányút.`, 'info'); return; }
-  if (r.forceAt) return;
-  COUNT.KO++; r.sigReq = false;
-  const q = storedTo(t); if (q) removeStored(q);
-  if (r.def.shunt) {
-    r.forceAt = now + 0.01;
-    msg(`Tolatóvágányút kényszeroldása: ${r.def.name} (számláló: ${COUNT.KO}).`, 'warn');
-    if (!r.def.secs.some(x => SEC[x].occ)) cancelRoute(r, true);
-  } else {
-    r.forceAt = now + KO_DELAY;
-    msg(`Kényszeroldás: ${r.def.name} – a jelző Megállj!, a vágányút 3 perc múlva oldódik (számláló: ${COUNT.KO}).`, 'warn');
-  }
-  computeAspects();
-}
 function mapCancel(id) {
   const r = activeFrom[id];
   if (r) return visszavonas(r.def.line ? 'c' + r.def.line : r.def.end);
@@ -1861,21 +1840,11 @@ function mapCancel(id) {
   if (q) { removeStored(q); msg(`Tárolt vágányút törölve: ${q.def.name}.`, 'warn'); return; }
   msg(`${id}: nincs beállított vagy tárolt vágányút.`, 'info');
 }
-function celEdge(e) {
-  const r = active.find(x => x.id === SEC[e.sec].lock);
-  if (!r || r.celAt == null || r.def.shunt || !r.def.track || !SIGS[r.def.end] || r.def.secs[r.def.secs.length - 1] !== e.sec) return false;
-  const n = SIGS[r.def.end].node;
-  return e.a === n || e.b === n;
-}
 function celFree(r, tr) {
   if (r.def.shunt || !r.def.track || SIGS[r.def.start].kind !== 'entry') return true;
   if ((tr.passedSigs || []).includes(r.def.end)) return true;
   return r.celAt != null && now - r.celAt >= 120;
 }
-function blinkRoute(match) {
-  return STORED.some(q => match(q.def)) || active.some(r => !r.train && !switchesReady(r) && match(r.def));
-}
-const D70_OPS = { JM: id => jelzoM(id), HJ: id => hivo(id), TT: t => tarolasTorles(t), VI: t => visszavonas(t), KO: t => kenyszerOldas(t) };
 function hivo(id, which) {
   if (!SIGS[id] || (!START_SIGS.has(id) && SIGS[id].kind !== 'exit')) return;
   const kind = SIGS[id].kind;
@@ -2362,7 +2331,8 @@ function exitWaitsForPermission(r) {
   if (SIGS[r.def.start].kind !== 'exit' || (tutor.on && !tutor.phone)) return null;
   const sid = r.def.start;
   return trains.find(t => throughAwaiting(t) && t.departurePermission !== true &&
-    (t.dir > 0 ? 'V' : 'K') + (t.actualTrack ?? t.track) === sid) || null;
+    (t.dir > 0 ? 'V' : 'K') + (t.actualTrack ?? t.track) === sid &&
+    (t.actualTrack != null || !trains.some(o => o !== t && (o.state === 'run' || o.parked) && o.actualTrack != null && String(o.actualTrack) === String(t.track)))) || null;
 }
 function dispatchReady(tr) {
   return tr.awaitDispatch && tr.dispatchAt == null && stationStop(tr) && !tr.dwell;
@@ -2729,14 +2699,6 @@ function makeTex(size, base, specks, scratches) {
 const TEX = {
   panel: makeTex(256, '#5f7a4b', [['#577244', 500, 3], ['#688454', 400, 3], ['#4c653c', 120, 5], ['#7b8f62', 40, 8]], 70),
 };
-const PAT = {};
-function pat(c, name, cm) {
-  const key = name + (c === ctx ? 'm' : 'p');
-  const p = PAT[key] || (PAT[key] = c.createPattern(TEX[name], 'repeat'));
-  const [ox, oy] = W2S(cm, 0, 0);
-  if (p.setTransform) p.setTransform(new DOMMatrix().translate(ox, oy).scale(Math.max(0.6, cm.z)));
-  return p;
-}
 function pointAt(E, m) {
   const d = clamp(m / E.len, 0, 1) * E.plen;
   for (let i = 1; i < E.pts.length; i++) {
@@ -2801,7 +2763,6 @@ function inactiveEdges() {
   return trimFor;
 }
 let pultGlow = 1;
-const pultDark = () => document.documentElement.dataset.theme === 'dark';
 function lampDot(c, x, y, r, col) {
   c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
   if (col) { c.shadowColor = col; c.shadowBlur = r * 0.7 * pultGlow; c.fillStyle = col; } else { c.shadowBlur = 0; c.fillStyle = '#1b1812'; }
@@ -3009,7 +2970,6 @@ function drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, side, text, type
 const hitCache = new Map();
 const modelTop = -420, modelBottom = 560;
 const modelTileCache = new Map();
-const modelM0 = [];
 function modelRandom(seed) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -3249,27 +3209,6 @@ function modelTruck(c, x, y, angle, trailer, cab, len) {
   roundRect(c, -w * .46, -len / 2, w * .92, cabLen, 1.1); c.fillStyle = cab; c.fill();
   modelRect(c, -w * .36, -len / 2 + .9, w * .72, 1.3, '#263e46');
   c.restore();
-}
-function drawM0Traffic(c) {
-  const seg = []; let total = 0;
-  for (let i = 1; i < modelM0.length; i++) {
-    const [x0, y0] = modelM0[i - 1], [x1, y1] = modelM0[i], d = Math.hypot(x1 - x0, y1 - y0);
-    seg.push([x0, y0, x1, y1, d, total]); total += d;
-  }
-  for (const lane of M0_TRAFFIC) {
-    const down = lane.side < 0;
-    for (const v of lane.list) {
-      const along = (((v.pos + now * lane.v) % lane.loop) + lane.loop) % lane.loop - 40;
-      if (along < -20 || along > total + 20) continue;
-      const m = down ? along : total - along;
-      const g = seg.find(g => m <= g[5] + g[4]) || seg[seg.length - 1];
-      const t = (m - g[5]) / g[4];
-      const x = g[0] + (g[2] - g[0]) * t + lane.off, y = g[1] + (g[3] - g[1]) * t;
-      const angle = Math.atan2(g[3] - g[1], g[2] - g[0]) - Math.PI / 2 + (down ? Math.PI : 0);
-      if (v.truck) modelTruck(c, x, y, angle, v.col, v.cab, v.len);
-      else modelCar(c, x, y, angle, v.col, 4.8, v.len);
-    }
-  }
 }
 const ROAD_W = [7, 9, 15];
 const RAIL_BOX = EDGES.map(e => {
@@ -4190,7 +4129,6 @@ var AKF_START_MS = 15000, AKF_KKM_S = 30, AKF_KKN_S = 60, AKF_TIMEOUT_S = 100;
 var akf = { sel: null, menu: null, startBypass: false, startShunt: false, vt: true, slip: 50, uv: true, events: [], fn: [], dlg: null, unack: new Set(), faults: new Set(), aspPrev: {}, swPrev: {} };
 var TGT = {};
 var SHUNT_STARTS = new Set();
-const lineAt = (L, f) => [P[L.end][0] + (P[L.entry][0] - P[L.end][0]) * f, P[L.end][1]];
 const TARGETS = {};
 function akfInitObjects() {
   for (const L of Object.values(LINES)) {
@@ -5264,7 +5202,7 @@ $('#btnGuide').onclick = () => isPaged() ? setPage('guide') : selectDeskTab('gui
 $('#btnTutor').onclick = () => isPaged() ? setPage('tutor') : selectDeskTab('tutor', true);
 $('#btnPult').onclick = () => isPaged() ? setPage('pult') : setDeskOpen('pult');
 function closeHelp() {
-  winClose($('#helpModal'));
+  if (typeof winClose === 'function') winClose($('#helpModal')); else $('#helpModal').classList.remove('open');
   $('#btnHelp').focus();
 }
 $('#btnHelp').onclick = () => { winOpen($('#helpModal')); $('#btnStart').focus(); };
@@ -6890,10 +6828,6 @@ function selectDeskTab(tab, toggle) {
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => selectDeskTab(b.dataset.tab);
 let autoMode = false, autoAcc = 0, autoPhoneAcc = 0;
-// ===== Tanár szájbarágó mód (🎓) =====
-// Automata módban minden gépi lépéshez rövid magyarázatot ad: mit nyom meg, mit csinál a berendezés, és miért most.
-// Más szálak horgonya: ha van látható #autoCursor elem (automata egérkurzor), a buborék mellé ugrik;
-// vagy window.teachAnchor = { x, y } (képernyő-koordináta) is megadható.
 const TEACH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 1.5 9 12 14l10.5-5z" fill="currentColor"/><path d="M6 11.6v3.9c0 1.7 2.7 3.1 6 3.1s6-1.4 6-3.1v-3.9L12 14.6z" fill="currentColor" opacity=".72"/><path d="M20.6 9.4v5.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M19.4 15.2h2.4l.5 3h-3.4z" fill="#d9a520"/></svg>';
 const TEACH = (() => {
   let on = false, hold = false;
@@ -6948,7 +6882,6 @@ function teachClear() {
   teachResume();
 }
 function teachActive() { return TEACH.on && autoMode; }
-// card: { tag, title, steps:[html], does, why, rule, key, minor }
 function teach(card) {
   if (!teachActive() || !card || !card.title) return;
   const key = card.key || card.title, t = performance.now();
@@ -7113,7 +7046,6 @@ function teachPhone(line, call, pick) {
   else { does = 'Telefonon közli vagy nyugtázza a vonatközlekedési adatot.'; minor = true; }
   teach({ tag: `Telefon · ${L.name || line}`, title, steps: [`A forgalmi telefonba mondja: ${said}`], does, why, rule: call.stage === 'greet' ? TEACH_RULE.phone : '', key: `ph:${line}:${call.type}:${call.stage}:${no}`, minor });
 }
-// ===== /Tanár mód =====
 function setAuto(on) {
   if (on && tutor.on) stopTutor();
   autoMode = on;
@@ -7131,11 +7063,11 @@ for (const b of [$('#btnTeach'), $('#btnTeach2')]) {
   b.onclick = () => setTeach(!TEACH.on);
   if (TEACH.on) { b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
 }
-function autoTick() {
+function autoTick(fast) {
   for (const r of active.filter(x => x.def.shunt && !x.train)) { teachShuntCancel(r); cancelRoute(r, true); }
   for (const line of Object.keys(LINES)) { const tr = nextReception(line); if (authorizeReception(tr)) teachReception(tr); }
-  if (opm.busy) return;
-  const shown = opVisible() && speed <= 10;
+  if (opm.busy) { if (!fast) return; opAbort(); }
+  const shown = !fast && opVisible() && speed <= 10;
   for (const it of guideItems()) if (it.act && it.plan && it.plan.kind !== 'phone' && !(it.plan.kind === 'route' && routeProblem(it.plan.def))) {
     teachItem(it);
     if (shown) { opItem(it); return; }
@@ -7462,6 +7394,15 @@ function recordSnap() {
   snaps = snaps.filter((s, i) => i === 0 || Math.abs(s.now - now) >= SNAP_EVERY * 0.5);
   let i = snaps.length; while (i > 0 && snaps[i - 1].now > now) i--;
   snaps.splice(i, 0, snapshot());
+  thinSnaps();
+}
+function thinSnaps() {
+  const out = []; let kept = -1e9;
+  snaps.forEach((s, i) => {
+    const age = now - s.now, gap = age <= 600 ? 0 : age <= 7200 ? 60 : 300;
+    if (i === 0 || i === snaps.length - 1 || s.now - kept >= gap - 1e-6) { out.push(s); kept = s.now; }
+  });
+  snaps = out;
 }
 let seekKey = null;
 function stateKey() {
@@ -7560,7 +7501,7 @@ function simStep(d, fast) {
   if (branchPending) recordSnap();
   step(d);
   if (autoMode) {
-    if ((autoAcc += d) >= 1) { autoAcc = 0; autoTick(); }
+    if ((autoAcc += d) >= 1) { autoAcc = 0; autoTick(fast); }
     if ((autoPhoneAcc += d) >= 4) { autoPhoneAcc = 0; autoPhone(); }
   }
   if (fast && (phoneSimAcc += d) >= 1) { phoneSimAcc = 0; phoneTick(); }
