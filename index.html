@@ -3819,7 +3819,7 @@ function xingBoomPosition(x, closed) {
   if (b.state === 'opening' && now - b.since >= 6) Object.assign(b, { state: 'open', from: 0 });
   return p;
 }
-function drawXing(c, cm, x, k) {
+function drawXing(c, cm, x, k, hits) {
   const { a, b, w } = x, tys = x.ty || [0, 16];
   const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
   const [mx, my] = W2S(cm, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
@@ -3836,8 +3836,10 @@ function drawXing(c, cm, x, k) {
     const rx = side * uy, ry = -side * ux;
     return { px, py, rx, ry };
   }).sort((p, q) => p.py - q.py);
+  const id = CROSSINGS.indexOf(x);
   for (const { px, py, rx, ry } of items) {
     const shoulder = Math.max((w / 2 + 6.5) * cm.z, scale * 8 + (w / 2 + 2.5) * cm.z);
+    hits.push({ type: 'crossing', id, x: px + rx * shoulder, y: py + ry * shoulder - (x.sign ? 24 : 16) * scale, rx: Math.max(10, 11 * scale), ry: Math.max(18, 20 * scale) });
     if (boom) {
       const off = shoulder + 5 * scale, cx = px + rx * off, cy = py + ry * off;
       drawCrossingCabinet(c, cx, cy, scale);
@@ -3850,8 +3852,8 @@ function drawXing(c, cm, x, k) {
     drawCrossingSignal(c, px + rx * shoulder, py + ry * shoulder, scale, closed, redLeft, whiteLit);
   }
 }
-function drawXings(c, cm, k) {
-  for (const x of CROSSINGS) drawXing(c, cm, x, k);
+function drawXings(c, cm, k, hits) {
+  for (const x of CROSSINGS) drawXing(c, cm, x, k, hits);
 }
 function drawModelCrossings(c, cm) {
   inWorld(c, cm, c => { for (const x of CROSSINGS) modelLevelCrossing(c, x); });
@@ -3961,7 +3963,7 @@ function drawScene(c, cm) {
       c.fillStyle = late ? '#ffb347' : '#c9bd9a'; c.fillText(s, x, ry);
     });
   }
-  drawXings(c, cm, k);
+  drawXings(c, cm, k, hits);
   for (const id in SIGS) hits.unshift({ type: 'signal', id, ...drawSignal(c, cm, id, k) });
   const running = trains.filter(tr => tr.state === 'run' || tr.parked);
   for (const tr of running) drawTrain(c, cm, tr, k);
@@ -5034,6 +5036,7 @@ function mapClick(el, mods) {
     return;
   }
   if (el.type === 'signal' || el.type === 'pre') openSigView(el.id);
+  if (el.type === 'crossing') { openInfo({ kind: 'xing', id: el.id, w: S2W(cam, el.x, el.y) }); return; }
   if (el.type === 'station') { if (isPaged()) setPage('pult'); else setDeskOpen('pult', true); return; }
   if (el.type === 'signal') {
     if (mods.shift) { hivo(el.id); selStart = null; return; }
@@ -6192,6 +6195,18 @@ function infoData() {
         : sec.occ ? 'Foglalt: vonat van rajta, ezért nem állítható.' : 'Szabad, állítható. A pulton: Közös vez. + a váltó gombja.',
       act: !local && free ? 'Átállítás' : '', sign: true,
       keyLock: local ? { open: w.keyOut, moving: w.moving, pos: w.pos, problem } : null };
+  }
+  if (s.kind === 'xing') {
+    const x = CROSSINGS[s.id];
+    if (x.sign) return { title: `${x.name}: útátjáró`, stateLabel: 'Fedezet', state: 'Fénysorompó nélküli',
+      mean: 'Az útátjárót csak András-kereszt és STOP tábla jelzi. A közúton minden esetben meg kell állni, és csak akkor szabad áthajtani, ha vonat nem közeledik.',
+      why: 'Sem fény-, sem félsorompó nincs: a forgalmi szolgálattevő nem kezeli, a pulton sincs visszajelentése.', act: '' };
+    const on = xingActive(x), boom = XING_BOOMS.has(x.name), st = xingBoom.get(x)?.state;
+    return { title: `${x.name}: ${boom ? 'félsorompós fénysorompó' : 'fénysorompó'}`, tone: on ? 'danger' : 'ok',
+      state: on ? 'Tilos jelzés' : 'Szabad jelzés',
+      mean: on ? 'Két piros fény felváltva villog: vonat közeledik, a közúton meg kell állni.' + (boom ? st === 'closing' ? ' A félsorompó karjai éppen lezárnak.' : ' A félsorompó karjai lezárták az úttest jobb oldalát.' : '')
+        : 'Villogó fehér fény: a sorompó működik, vonat nem közeledik.' + (boom ? st === 'opening' ? ' A karok éppen felnyílnak.' : ' A karok függőlegesen állnak.' : ''),
+      why: 'Önműködő: a közeledő vonat kapcsolja be, áthaladása után magától kikapcsol. A szolgálattevő nem kezeli.', act: '' };
   }
 }
 function renderDepartureControls(d) {
