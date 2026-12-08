@@ -1,4 +1,4 @@
-const CACHE = 'ullo-v25';
+const CACHE = 'ullo-v26';
 const FILES = [
   './',
   'index.html',

@@ -6292,7 +6292,7 @@ function guideItems() {
   }
   for (const id in SIGS) if (SIGS[id].hivoUntil > now) items.push({ level: 'warn', title: `Hívójelzés él a(z) ${id} jelzőn`, why: 'A berendezés ilyenkor semmit sem ellenőriz: a váltók állásáért és a vágány szabadságáért a kezelő felel. Csak végszükség esetén használd.' });
   for (const id of LOCAL_SWITCHES) if (SW[id].keyOut) items.push({ level: 'warn', title: `A(z) ${id} kulcsos váltó zárja nyitva`, why: 'Amíg a kulcs nincs a helyén, az ezen a váltón át vezető vágányutak nem állíthatók. Zárd vissza egyenes állásban a terepasztalon.' });
-  for (const x of CROSSINGS) if (x.manual) items.push({ level: 'info', title: `${x.name + ' fénysorompó'} kézzel lezárva`, why: 'Az útátjáró a közúti forgalom elől le van zárva. Felnyitás: kattints a sorompóra, majd Kézi zárás feloldása.' });
+  for (const x of CROSSINGS) if (x.manual) items.push({ level: 'info', title: `${x.name + ' fénysorompó'} kulccsal lezárva`, why: 'Az útátjáró a közúti forgalom elől le van zárva, a kulcs a kezelőszekrényben van. Felnyitás: kattints a sorompóra, majd fordítsd vissza a kulcsot.' });
   const ring = ringingLine();
   if (ring && !items.some(it => it.title.startsWith('Vedd fel a telefont'))) items.push({ level: 'info', title: `Csörög a telefon – ${LINES[ring].name}`, why: 'A szomszéd állomás vonatot ajánl fel vagy indulási időt közöl.', plan: { kind: 'phone' }, act: { label: 'Felveszem', run: () => openPhone(ring) } });
   const rank = it => (it.urgent ? 0 : 10) + ({ action: 0, warn: 1, info: 2, wait: 3 })[it.level];
@@ -6429,8 +6429,8 @@ function infoData() {
     const arm = !boom ? '' : st === 'closing' ? ' A félsorompó karjai éppen lezárnak.' : st === 'opening' ? ' A félsorompó karjai éppen felnyílnak.' : on ? ' A félsorompó karjai lezárták az úttest jobb oldalát.' : ' A karok függőlegesen állnak.';
     return { title: `${x.name}: ${boom ? 'félsorompós fénysorompó' : 'fénysorompó'}`, tone: on ? 'danger' : 'ok',
       state: on ? 'Tilos jelzés' : 'Szabad jelzés', pict: true,
-      mean: (x.manual ? 'Kézzel lezárva: a közúton meg kell állni.' : on ? 'Vonat közeledik, a közúton meg kell állni.' : 'Vonat nem közeledik.') + arm, manual: !!x.manual,
-      why: 'Önműködő: a közeledő vonat kapcsolja be, áthaladása után magától kikapcsol. Kézi lezárás után a vonattól függetlenül tilos jelzést ad, amíg a zárást fel nem oldod.', act: '',
+      mean: (x.manual ? 'Kulccsal lezárva: a közúton meg kell állni.' : on ? 'Vonat közeledik, a közúton meg kell állni.' : 'Vonat nem közeledik.') + arm, manual: !!x.manual,
+      why: 'Önműködő: a közeledő vonat kapcsolja be, áthaladása után magától kikapcsol. Kulccsal kézzel is lezárható: ekkor a vonattól függetlenül tilos jelzést ad, amíg a kulcsot vissza nem fordítod.', act: '',
       aspects: [...XING_ASPECTS.map((a, i) => [...a, i === (on ? 0 : 1)]), ...(boom ? [[...XING_BOOM_ASPECT, Boolean(st && st !== 'open')]] : [])] };
   }
 }
@@ -6469,15 +6469,15 @@ function setXingManual(id, manual) {
   const x = CROSSINGS[id];
   if (!x || !!x.manual === manual) return;
   x.manual = manual;
-  msg(`${x.name + ' fénysorompó'}: ${manual ? 'kézi lezárás bekapcsolva.' : 'kézi zárás feloldva, ismét önműködő.'}`, 'info');
+  msg(`${x.name + ' fénysorompó'}: ${manual ? 'kulccsal kézzel lezárva.' : 'kulcs visszafordítva és kivéve, ismét önműködő.'}`, 'info');
   recordSnap();
   renderInfo();
 }
 function renderXingManual(on) {
-  return `<section class="ic-controls" aria-label="Kézi működtetés">
-    <p>Kézi zárás ${on ? 'bekapcsolva' : 'kikapcsolva'}</p>
-    <button type="button" data-act="xing-lock"${on ? ' disabled' : ''}>Kézi lezárás</button>
-    <button type="button" data-act="xing-unlock"${on ? '' : ' disabled'}>Kézi zárás feloldása</button>
+  return `<section class="ic-controls" aria-label="Kulcsos kézi zárás">
+    <p>Kezelőszekrény: ${on ? 'kulcs elfordítva, kézi zárás bekapcsolva' : 'kulcs kivéve, önműködő üzem'}</p>
+    <button class="ic-emblem-btn" type="button" data-act="${on ? 'xing-unlock' : 'xing-lock'}"><i class="ic-key" aria-hidden="true"></i>${on ? 'Kulcs visszafordítása, kivétele' : 'Kulcs behelyezése, elfordítása'}</button>
+    <p class="ic-why">${on ? 'Zárt állásban a kulcs nem vehető ki: csak a kézi zárás feloldásával kapod vissza.' : 'Kézi záráshoz a kulcsot a sorompó kezelőszekrényébe kell helyezni és elfordítani.'}</p>
     </section>`;
 }
 function renderDepartureControls(d) {
