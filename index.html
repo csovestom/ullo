@@ -3968,6 +3968,25 @@ function xingBoomPosition(x, closed) {
   if (b.state === 'opening' && now - b.since >= 6) Object.assign(b, { state: 'open', from: 0 });
   return p;
 }
+function xingRoadAt(x, wx, wy) {
+  const near = (r, px, py, lim) => {
+    let best = null;
+    for (let i = 1; i < r.pts.length; i++) {
+      const [p, q] = [r.pts[i - 1], r.pts[i]], ex = q[0] - p[0], ey = q[1] - p[1], L2 = ex * ex + ey * ey;
+      if (!L2) continue;
+      const t = clamp(((px - p[0]) * ex + (py - p[1]) * ey) / L2, 0, 1), nx = p[0] + ex * t, ny = p[1] + ey * t, d = Math.hypot(px - nx, py - ny);
+      if (d < lim && (!best || d < best.d)) { const L = Math.sqrt(L2); best = { d, p: [nx, ny], u: [ex / L, ey / L] }; }
+    }
+    return best;
+  };
+  if (!x.roads) {
+    const cx = (x.a[0] + x.b[0]) / 2, cy = (x.a[1] + x.b[1]) / 2;
+    x.roads = modelRoads.filter(r => near(r, cx, cy, 20));
+  }
+  let best = null;
+  for (const r of x.roads) { const n = near(r, wx, wy, 80); if (n && (!best || n.d < best.d)) best = n; }
+  return best;
+}
 function drawXing(c, cm, x, k, hits) {
   const { a, b, w } = x, tys = x.ty || [0, 16];
   const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
@@ -3981,8 +4000,11 @@ function drawXing(c, cm, x, k, hits) {
   const gap = Math.max(11, 20 / cm.z);
   const items = [-1, 1].map(side => {
     const s = (side < 0 ? Math.min(...along) - gap : Math.max(...along) + gap) + (side * uy > 0 ? side * 36 * scale / cm.z : 0);
-    const [px, py] = W2S(cm, a[0] + ux * s, a[1] + uy * s);
-    const rx = side * uy, ry = -side * ux;
+    const road = xingRoadAt(x, a[0] + ux * s, a[1] + uy * s);
+    let [vx, vy] = road ? road.u : [ux, uy];
+    if (vx * ux + vy * uy < 0) { vx = -vx; vy = -vy; }
+    const [px, py] = W2S(cm, ...(road ? road.p : [a[0] + ux * s, a[1] + uy * s]));
+    const rx = side * vy, ry = -side * vx;
     return { px, py, rx, ry };
   }).sort((p, q) => p.py - q.py);
   const id = CROSSINGS.indexOf(x);
@@ -4186,13 +4208,13 @@ function drawScene(c, cm) {
       c.fillStyle = late ? '#ffb347' : '#c9bd9a'; c.fillText(s, x, ry);
     });
   }
-  drawXings(c, cm, k, hits);
   const running = trains.filter(tr => tr.state === 'run' || tr.parked);
   for (const tr of running) drawTrain(c, cm, tr, k);
   const preHits = [];
   for (const id in PRE) preHits.push({ type: 'pre', id, ...drawSignal(c, cm, id, k) });
   hits.splice(preAt, 0, ...preHits);
   for (const id in SIGS) hits.unshift({ type: 'signal', id, ...drawSignal(c, cm, id, k) });
+  drawXings(c, cm, k, hits);
   drawModelBridge(c, cm, true);
   drawBaleset(c, cm, k);
   for (const tr of running) drawTrainLabel(c, cm, tr, k, hits);
