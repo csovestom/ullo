@@ -3951,7 +3951,7 @@ function xingActive(x) {
     const [lo, hi] = xingTrainRange(t);
     if (lo <= cx + 12 && hi >= cx - 12) { on = true; break; }
     const head = t.dir > 0 ? hi : lo, ahead = (cx - head) * t.dir / 2;
-    const reach = t.v > 0.5 ? Math.min(1300, Math.max(600, t.v * 38)) : 150;
+    const reach = t.v > 0.5 ? Math.min(1300, Math.max(600, t.v * 38)) : 600;
     if (ahead > 0 && ahead < reach) { on = true; break; }
   }
   xingCache.set(x, on);
@@ -3982,7 +3982,7 @@ function drawXing(c, cm, x, k, hits) {
   const along = tys.map(ty => (ty - a[1]) / dy * len);
   const gap = Math.max(11, 20 / cm.z);
   const items = [-1, 1].map(side => {
-    const s = side < 0 ? Math.min(...along) - gap : Math.max(...along) + gap;
+    const s = (side < 0 ? Math.min(...along) - gap : Math.max(...along) + gap) + (side * uy > 0 ? side * 36 * scale / cm.z : 0);
     const [px, py] = W2S(cm, a[0] + ux * s, a[1] + uy * s);
     const rx = side * uy, ry = -side * ux;
     return { px, py, rx, ry };
