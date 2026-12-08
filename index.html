@@ -3934,6 +3934,7 @@ function xingTrainRange(t) {
   return [lo, hi];
 }
 function xingActive(x) {
+  if (x.manual) return true;
   const key = now + '|' + trains.length;
   if (xingKey !== key) { xingKey = key; xingCache = new Map(); }
   if (xingCache.has(x)) return xingCache.get(x);
@@ -6291,6 +6292,7 @@ function guideItems() {
   }
   for (const id in SIGS) if (SIGS[id].hivoUntil > now) items.push({ level: 'warn', title: `Hívójelzés él a(z) ${id} jelzőn`, why: 'A berendezés ilyenkor semmit sem ellenőriz: a váltók állásáért és a vágány szabadságáért a kezelő felel. Csak végszükség esetén használd.' });
   for (const id of LOCAL_SWITCHES) if (SW[id].keyOut) items.push({ level: 'warn', title: `A(z) ${id} kulcsos váltó zárja nyitva`, why: 'Amíg a kulcs nincs a helyén, az ezen a váltón át vezető vágányutak nem állíthatók. Zárd vissza egyenes állásban a terepasztalon.' });
+  for (const x of CROSSINGS) if (x.manual) items.push({ level: 'info', title: `${x.name + ' fénysorompó'} kézzel lezárva`, why: 'Az útátjáró a közúti forgalom elől le van zárva. Felnyitás: kattints a sorompóra, majd Kézi zárás feloldása.' });
   const ring = ringingLine();
   if (ring && !items.some(it => it.title.startsWith('Vedd fel a telefont'))) items.push({ level: 'info', title: `Csörög a telefon – ${LINES[ring].name}`, why: 'A szomszéd állomás vonatot ajánl fel vagy indulási időt közöl.', plan: { kind: 'phone' }, act: { label: 'Felveszem', run: () => openPhone(ring) } });
   const rank = it => (it.urgent ? 0 : 10) + ({ action: 0, warn: 1, info: 2, wait: 3 })[it.level];
@@ -6427,8 +6429,8 @@ function infoData() {
     const arm = !boom ? '' : st === 'closing' ? ' A félsorompó karjai éppen lezárnak.' : st === 'opening' ? ' A félsorompó karjai éppen felnyílnak.' : on ? ' A félsorompó karjai lezárták az úttest jobb oldalát.' : ' A karok függőlegesen állnak.';
     return { title: `${x.name}: ${boom ? 'félsorompós fénysorompó' : 'fénysorompó'}`, tone: on ? 'danger' : 'ok',
       state: on ? 'Tilos jelzés' : 'Szabad jelzés', pict: true,
-      mean: (on ? 'Vonat közeledik, a közúton meg kell állni.' : 'Vonat nem közeledik.') + arm,
-      why: 'Önműködő: a közeledő vonat kapcsolja be, áthaladása után magától kikapcsol. A szolgálattevő nem kezeli.', act: '',
+      mean: (x.manual ? 'Kézzel lezárva: a közúton meg kell állni.' : on ? 'Vonat közeledik, a közúton meg kell állni.' : 'Vonat nem közeledik.') + arm, manual: !!x.manual,
+      why: 'Önműködő: a közeledő vonat kapcsolja be, áthaladása után magától kikapcsol. Kézi lezárás után a vonattól függetlenül tilos jelzést ad, amíg a zárást fel nem oldod.', act: '',
       aspects: [...XING_ASPECTS.map((a, i) => [...a, i === (on ? 0 : 1)]), ...(boom ? [[...XING_BOOM_ASPECT, Boolean(st && st !== 'open')]] : [])] };
   }
 }
@@ -6462,6 +6464,21 @@ function drawInfoPict(force) {
     drawCrossingBoom(c, 82, 114 - 2.3 * 2.2, -Math.PI / 2 * (1 - pr), 34, 2.2, closed && redLeft);
   }
   drawCrossingSignal(c, boom ? 34 : 60, 116, 2.75, closed, redLeft, whiteLit);
+}
+function setXingManual(id, manual) {
+  const x = CROSSINGS[id];
+  if (!x || !!x.manual === manual) return;
+  x.manual = manual;
+  msg(`${x.name + ' fénysorompó'}: ${manual ? 'kézi lezárás bekapcsolva.' : 'kézi zárás feloldva, ismét önműködő.'}`, 'info');
+  recordSnap();
+  renderInfo();
+}
+function renderXingManual(on) {
+  return `<section class="ic-controls" aria-label="Kézi működtetés">
+    <p>Kézi zárás ${on ? 'bekapcsolva' : 'kikapcsolva'}</p>
+    <button type="button" data-act="xing-lock"${on ? ' disabled' : ''}>Kézi lezárás</button>
+    <button type="button" data-act="xing-unlock"${on ? '' : ' disabled'}>Kézi zárás feloldása</button>
+    </section>`;
 }
 function renderDepartureControls(d) {
   const expanded = Boolean(infoSel.dispatch);
@@ -6504,7 +6521,7 @@ function renderInfo() {
   infoCard.innerHTML = `<header><b>${d.title}</b><button type="button" data-act="close" aria-label="Bezárás">×</button></header>
     <div class="ic-state" data-tone="${d.tone || ''}">${d.pict ? '<canvas class="ic-pict" width="120" height="120" aria-hidden="true"></canvas>' : d.sign ? '<canvas width="44" height="62" aria-hidden="true"></canvas>' : d.tone ? '<i class="ic-lamp"></i>' : ''}<div><small>${d.stateLabel || 'Aktuális állás'}</small><strong>${d.state}</strong></div></div>
     ${d.live ? `<div class="ic-live"><canvas class="ic-front" data-act="cab" width="216" height="200" aria-label="A mozdony szemből – kattintásra menesztés"></canvas><div class="ic-gauges"><canvas class="ic-speedo" width="228" height="148" aria-hidden="true"></canvas><div class="ic-brake"><span>FÉK</span><div class="ic-bar"><i></i></div><b>0 %</b></div></div></div>` : ''}
-    <p>${d.mean}</p>${d.why ? `<p class="ic-why">${d.why}</p>` : ''}${d.aspects ? renderAspects(d.aspects) : ''}${d.act ? `<button type="button" data-act="do">${d.act}</button>` : ''}
+    <p>${d.mean}</p>${d.why ? `<p class="ic-why">${d.why}</p>` : ''}${d.manual != null ? renderXingManual(d.manual) : ''}${d.aspects ? renderAspects(d.aspects) : ''}${d.act ? `<button type="button" data-act="do">${d.act}</button>` : ''}
     ${d.departure ? renderDepartureControls(d.departure) : ''}${d.keyLock ? renderKeyControls(d.keyLock) : ''}`;
   infoCard.hidden = false;
   if (scroll) infoCard.scrollTop = scroll;
@@ -6739,6 +6756,7 @@ function placeInfo() {
 infoCard.addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'close') { closeInfo(); return; }
+  if (act === 'xing-lock' || act === 'xing-unlock') { setXingManual(infoSel.id, act === 'xing-lock'); return; }
   if (infoSel?.kind === 'sw') {
     if (act === 'do') manualSwitch(infoSel.id);
     else if (act === 'local-key' || act === 'local-throw') {
@@ -7741,6 +7759,7 @@ function snapshot() {
     trains: trains.map(t => ({ ...t })),
     sw: Object.values(SW).map(w => [w.id, w.pos, w.target, w.moving, w.until, w.keyOut, w.fault || null, w.jam || null]),
     sec: Object.values(SEC).map(s => [s.id, s.occ, s.lock]),
+    xman: CROSSINGS.map(o => !!o.manual),
     ks: [KS.KS1.on, KS.KS2.on], lines: Object.values(LINES).map(L => L.dir),
     hivo: Object.values(SIGS).map(s => [s.id, s.hivoUntil]),
     active: active.map(r => ({ ...r, def: r.def.id })),
@@ -7756,6 +7775,7 @@ function restore(snap) {
   for (let i = s.trains.length; i < trains.length; i++) if (TRAIN_INIT[i]) Object.assign(trains[i], structuredClone(TRAIN_INIT[i]));
   for (const [id, pos, target, moving, until, keyOut, fault, jam] of s.sw) Object.assign(SW[id], { pos, target, moving, until, keyOut, fault: fault || null, jam: jam || null });
   for (const [id, occ, lock] of s.sec) Object.assign(SEC[id], { occ, lock });
+  CROSSINGS.forEach((o, i) => { o.manual = !!s.xman?.[i]; });
   [KS.KS1.on, KS.KS2.on] = s.ks; Object.values(LINES).forEach((L, i) => { L.dir = s.lines[i]; });
   for (const [id, until] of s.hivo) SIGS[id].hivoUntil = until;
   active = s.active.map(r => ({ ...r, def: ROUTE[r.def] }));
