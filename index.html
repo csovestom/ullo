@@ -9340,6 +9340,141 @@ window.bzMenu = { open: openMenu, close: closeMenu, start: startCourse, autoplay
   }
 })();
 </script>
+<script id="lampaFadeJs">
+window.LAMPF_BTN = false;
+(function () {
+  if (window.LAMPF) return;
+  const SLOW = 1, FAST = 0.18;
+  const ST = new WeakMap();
+  let cam = null, cv = null, scope = null, quick = false, drew = false;
+  const ease = v => v * v * (3 - 2 * v);
+  const st = c => { let s = ST.get(c); if (!s) { s = { m: new Map(), until: 0, last: -1e9, pass: 0 }; ST.set(c, s); } return s; };
+  const steady = e => e.col ? e.l.size === 1 && e.l.get(e.col) === 1 : e.l.size === 0;
+  function lv(c, key, col, grow, fast) {
+    const s = st(c), t = performance.now();
+    drew = true;
+    let e = s.m.get(key);
+    if (!e) {
+      e = { col, l: new Map(), t, sw: -1e9, fast: 0, pass: s.pass };
+      if (col) e.l.set(col, grow && t - s.last < 1500 ? 0 : 1);
+      s.m.set(key, e);
+    }
+    if (steady(e)) e.t = t;
+    if (col !== e.col) {
+      if (t - e.sw < 1300) e.fast = t + 2000;
+      e.sw = t; e.col = col;
+      if (col && !e.l.has(col)) e.l.set(col, 0);
+    }
+    const dt = (t - e.t) / 1000; e.t = t; e.pass = s.pass;
+    if (!steady(e)) {
+      if (dt > 0) {
+        const step = dt / (fast || t < e.fast ? FAST : SLOW);
+        for (const [k, v] of e.l) { const n = k === col ? Math.min(1, v + step) : v - step; if (n <= 0) e.l.delete(k); else e.l.set(k, n); }
+      }
+      if (!steady(e)) s.until = Math.max(s.until, t + 150);
+    }
+    return e;
+  }
+  function overlay(c, e, f) {
+    const a = c.globalAlpha;
+    for (const [k, v] of e.l) { c.globalAlpha = a * ease(v); f(k); }
+    c.globalAlpha = a;
+  }
+  const px = x => (x - cam.w / 2) / cam.z + cam.x, py = y => (y - cam.h / 2) / cam.z + cam.y;
+  const pkey = (x, y) => Math.round(px(x) * 2 + 0.3) + ',' + Math.round(py(y) * 2 + 0.3);
+  const onPult = c => cam && c.canvas === cv;
+
+  const baseDot = lampDot;
+  lampDot = function (c, x, y, r, col) {
+    if (!onPult(c)) return baseDot(c, x, y, r, col);
+    const e = lv(cv, 'd' + pkey(x, y), col || null, true);
+    e.dot = 1; e.x = px(x); e.y = py(y); e.r = r / cam.z;
+    if (steady(e)) return baseDot(c, x, y, r, col);
+    baseDot(c, x, y, r, null);
+    overlay(c, e, k => baseDot(c, x, y, r, k));
+  };
+
+  function lampStroke(c, key, pts, col, w, dash, offCol, blur, lit) {
+    const draw = (k, g) => { g.shadowColor = k; g.shadowBlur = blur; strokePoly(g, pts, k, w, dash); g.shadowBlur = 0; };
+    const e = onPult(c) ? lv(cv, key, col || null, false) : null;
+    if (!e || steady(e)) {
+      if (col) { draw(col, c); if (lit && typeof vesLit === 'function') vesLit(c, () => draw(col, c)); }
+      else if (offCol) strokePoly(c, pts, offCol, w, dash);
+      return;
+    }
+    if (offCol) strokePoly(c, pts, offCol, w, dash);
+    overlay(c, e, k => draw(k, c));
+    if (lit && typeof vesLit === 'function') { const snap = new Map(e.l); vesLit(c, () => overlay(c, { l: snap }, k => draw(k, c))); }
+  }
+
+  if (window.LAMPF_BTN && typeof pButton === 'function') {
+    const baseBtn = pButton;
+    pButton = function (c, x, y, r, fill, ring, lit, pressed) {
+      if (!onPult(c)) return baseBtn(c, x, y, r, fill, ring, lit, pressed);
+      const e = lv(cv, 'b' + pkey(x, y), lit ? 'on' : null, false);
+      if (steady(e)) return baseBtn(c, x, y, r, fill, ring, lit, pressed);
+      baseBtn(c, x, y, r, fill, ring, false, pressed);
+      overlay(c, e, () => { c.strokeStyle = '#ffd98a'; c.lineWidth = 2; c.shadowColor = '#ffb347'; c.shadowBlur = 3; c.beginPath(); c.arc(x, y, r + 4.5, 0, 7); c.stroke(); c.shadowBlur = 0; });
+    };
+  }
+
+  const baseLens = signalLens;
+  signalLens = function (c, y, lens, on, radius, detail) {
+    if (!scope) return baseLens(c, y, lens, on, radius, detail);
+    const e = lv(c.canvas, scope + '|' + y, on ? lens : null, false);
+    if (steady(e)) return baseLens(c, y, lens, on, radius, detail);
+    baseLens(c, y, lens, false, radius, detail);
+    overlay(c, e, k => baseLens(c, y, k, true, radius, detail));
+  };
+  const scoped = (f, keyOf) => function () {
+    const prev = scope; scope = keyOf.apply(this, arguments);
+    try { return f.apply(this, arguments); } finally { scope = prev; }
+  };
+  drawSignalFigure = scoped(drawSignalFigure, (c, cm, id, type) => type + ':' + id);
+  if (typeof drawSigView === 'function') {
+    const inner = scoped(drawSigView, () => typeof sigViewId !== 'undefined' && sigViewId ? 'v:' + sigViewId : null);
+    drawSigView = function () {
+      if (typeof svx !== 'undefined' && performance.now() < st(svx.canvas).until) lastSignalDrawing = null;
+      return inner.apply(this, arguments);
+    };
+  }
+  if (typeof drawCrossingLens === 'function') {
+    const baseX = drawCrossingLens;
+    drawCrossingLens = function (c, x, y, color, radius) {
+      if (!scope) return baseX(c, x, y, color, radius);
+      const e = lv(c.canvas, scope + '|' + x + ',' + y, color || null, false, true);
+      if (steady(e)) return baseX(c, x, y, color, radius);
+      baseX(c, x, y, null, radius);
+      overlay(c, e, k => baseX(c, x, y, k, radius));
+    };
+    if (typeof drawCrossing === 'function') drawCrossing = scoped(drawCrossing, (c, cm, x, name, closed, barrier, k, hits, id) => 'x:' + id);
+    if (typeof drawXing === 'function') drawXing = scoped(drawXing, (c, cm, x) => 'x:' + (x && typeof x === 'object' ? x.name : x));
+  }
+
+  function post(c, s) {
+    for (const [key, e] of s.m) {
+      if (!e.dot || e.pass === s.pass || !e.l.size) continue;
+      lv(cv, key, null, false);
+      const [x, y] = W2S(cam, e.x, e.y), r = e.r * cam.z;
+      overlay(c, e, k => baseDot(c, x, y, r, k));
+    }
+  }
+  function wrapPult() {
+    const inner = drawPult;
+    drawPult = function (c, cm) {
+      const pc = cam, pv = cv, s = st(c.canvas);
+      cam = cm; cv = c.canvas; drew = false; s.pass++;
+      try { return inner.apply(this, arguments); }
+      finally {
+        if (drew) { post(c, s); s.last = performance.now(); }
+        cam = pc; cv = pv;
+      }
+    };
+  }
+  window.LAMPF = { lv, steady, overlay, ease, pkey: (x, y) => pkey(x, y), onPult, busy: c => performance.now() < st(c).until, lampStroke, wrapPult };
+  window.lampStroke = lampStroke;
+})();
+</script>
 <script id="pultSkipJs">
 (function () {
   if (typeof drawPult !== 'function' || drawPult.__skip) return;
