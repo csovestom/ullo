@@ -4014,8 +4014,9 @@ function drawXing(c, cm, x, k, hits) {
     if (boom) {
       const off = shoulder + 5 * scale, cx = px + rx * off, cy = py + ry * off;
       drawCrossingCabinet(c, cx, cy, scale);
-      const closedLength = off + 1.5 * scale, openLength = Math.max(closedLength, 35 * scale);
-      const closedAngle = Math.atan2(-ry, -rx), openAngle = -Math.PI / 2;
+      const hy = cy - 2.3 * scale, roadX = Math.abs(rx) > 0.2 ? px - (hy - py) * ry / rx : px;
+      const closedLength = clamp(Math.abs(roadX - cx), off * 0.6, off * 2.5), openLength = Math.max(closedLength, 35 * scale);
+      const closedAngle = roadX < cx ? Math.PI : 0, openAngle = -Math.PI / 2;
       const delta = Math.atan2(Math.sin(closedAngle - openAngle), Math.cos(closedAngle - openAngle));
       drawCrossingBoom(c, cx, cy - 2.3 * scale, openAngle + delta * progress,
         openLength + (closedLength - openLength) * progress, scale, closed && redLeft);
